@@ -1,7 +1,10 @@
 __all__ = ("__version__", "version_info")
 
-from pbr.version import VersionInfo
+from importlib.metadata import PackageNotFoundError, version
 
-_v = VersionInfo("egi_notebooks_hub").semantic_version()
-__version__ = _v.release_string()
-version_info = _v.version_tuple()
+try:
+    __version__ = version("egi_notebooks_hub")
+except PackageNotFoundError:  # running from a source tree, not installed
+    __version__ = "0.0.0"
+
+version_info = tuple(int(p) if p.isdigit() else p for p in __version__.split("."))

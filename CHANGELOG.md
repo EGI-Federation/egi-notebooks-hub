@@ -10,6 +10,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated packaging from `setup.py`/`setup.cfg` to `pyproject.toml` and
+  dropped the `pbr` dependency: the version is now derived from git tags
+  with `setuptools-scm` and read at runtime with `importlib.metadata`.
+  The `requirements.txt` and `requirements-test.txt` files were merged
+  into `pyproject.toml`: runtime dependencies are declared in
+  `[project.dependencies]` and test dependencies in the PEP 735 `test`
+  dependency group (`pip install -e . --group test`)
+
 ## [1.0.0] - 2026-06-23
 
 ### Added

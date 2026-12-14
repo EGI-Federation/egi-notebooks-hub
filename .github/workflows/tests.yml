@@ -46,9 +46,7 @@ jobs:
       - name: Install project dependencies
         run: |
           source .venv/bin/activate
-          pip install -r requirements.txt
-          pip install -r requirements-test.txt
-          pip install -e .
+          pip install -e . --group test
 
       - name: Show mapped test phases
         run: |

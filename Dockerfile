@@ -23,14 +23,13 @@ RUN pip3 install --no-cache-dir build \
 FROM base
 USER root
 
-# Do installation in 2 phases to cache dependendencies
-COPY requirements.txt /egi-notebooks-hub/
+# Install the OIDC to Kerberos ticket converter first, so the layer is
+# cached unless the version changes
 COPY --from=build /home/builder/krb5-oidc2cc/dist/krb5cc-*.whl /tmp
-RUN pip3 install --no-cache-dir -r /egi-notebooks-hub/requirements.txt \
- && pip3 install --no-cache-dir /tmp/krb5cc-*.whl \
+RUN pip3 install --no-cache-dir /tmp/krb5cc-*.whl \
  && rm -fv /tmp/krb5cc-*.whl
 
-# Now install the code itself
+# Now install the code and its dependencies
 COPY . /egi-notebooks-hub/
 RUN pip3 install --no-cache-dir /egi-notebooks-hub
 

@@ -1,0 +1,61 @@
+[build-system]
+# setuptools-scm provides the version, derived from git tags.
+requires = ["setuptools>=77.0.0", "setuptools-scm>=8.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "egi_notebooks_hub"
+description = "JupyterHub extensions for EGI Notebooks"
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "Enol Fernandez", email = "enol.fernandez@egi.eu" },
+]
+requires-python = ">=3.9"
+classifiers = [
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "jupyterhub>=5.5.4,<6.0.0",
+    "oauthenticator>=17.4.0",
+    "jupyterhub-kubespawner>=7.1.0",
+    "xmltodict",
+    "fastapi[standard]",
+    "pydantic-settings",
+]
+# The version is derived from git tags by setuptools-scm.
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/EGI-Federation/egi-notebooks-hub"
+
+[project.entry-points."jupyterhub.authenticators"]
+egiauthenticator = "egi_notebooks_hub.egiauthenticator:EGICheckinAuthenticator"
+eoscauthenticator = "egi_notebooks_hub.egiauthenticator:EOSCNodeAuthenticator"
+onedataauthenticator = "egi_notebooks_hub.onedata:OnedataAuthenticator"
+einfraauthenticator = "egi_notebooks_hub.einfraauthenticator.EInfraAuthenticator"
+
+[project.entry-points."jupyterhub.spawners"]
+egispawner = "egi_notebooks_hub.egispawner:EGISpawner"
+onedataspawner = "egi_notebooks_hub.onedata:OnedataSpawner"
+einfraspawner = "egi_notebooks_hub.einfraspawner.EInfraSpawner"
+
+[dependency-groups]
+test = [
+    "pytest",
+    "pytest-asyncio",
+    "kubernetes-asyncio",
+    "httpx",
+]
+
+[tool.setuptools]
+packages = ["egi_notebooks_hub", "egi_notebooks_hub.services"]
+
+[tool.setuptools_scm]
+# Used when git metadata is unavailable (e.g. shallow CI checkouts or the
+# Docker image build, where the git binary is not installed).
+fallback_version = "0.0.0"

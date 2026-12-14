@@ -20,9 +20,7 @@ git switch tests #for now
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -U pip
-pip install -r requirements.txt
-pip install -r requirements-test.txt
-pip install -e .
+pip install -e . --group test
 ```
 
 ---
