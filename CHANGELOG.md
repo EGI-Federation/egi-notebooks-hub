@@ -13,7 +13,7 @@ and this project adheres to
 ### Changed
 
 - Migrated packaging from `setup.py`/`setup.cfg` to `pyproject.toml` and
-  dropped the `pbr` dependency: the version is now derived from git tags
+  dropped the `pbr` dependency: the version is now derived from Git tags
   with `setuptools-scm` and read at runtime with `importlib.metadata`.
   The `requirements.txt` and `requirements-test.txt` files were merged
   into `pyproject.toml`: runtime dependencies are declared in
