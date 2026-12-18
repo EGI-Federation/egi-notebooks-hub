@@ -10,6 +10,17 @@ from kubespawner import KubeSpawner
 from tornado import web
 from traitlets import Bool, List, Unicode, default
 
+try:
+    # kubespawner >= 7.2 exposes this helper as a public function
+    from kubespawner.utils import sorted_dict_values
+except ImportError:
+    # kubespawner < 7.2 kept it as a private method on the Spawner
+    def sorted_dict_values(src):
+        """Return dict values sorted by keys if src is a dict, else src as-is."""
+        if isinstance(src, dict):
+            return [src[key] for key in sorted(src.keys())]
+        return src
+
 
 class EGISpawner(KubeSpawner):
     token_secret_name_template = Unicode(
@@ -177,7 +188,7 @@ class EGISpawner(KubeSpawner):
             filter(
                 lambda x: x["name"]
                 not in [self._token_secret_volume_name, user_secret_volume_name],
-                self._sorted_dict_values(self.volume_mounts),
+                sorted_dict_values(self.volume_mounts),
             )
         )
         new_mounts.append(
@@ -197,7 +208,7 @@ class EGISpawner(KubeSpawner):
             filter(
                 lambda x: x["name"]
                 not in [self._token_secret_volume_name, user_secret_volume_name],
-                self._sorted_dict_values(self.volumes),
+                sorted_dict_values(self.volumes),
             )
         )
         sidecar_secret = {
@@ -233,7 +244,7 @@ class EGISpawner(KubeSpawner):
                 break
         vols = []
         # pylint: disable=access-member-before-definition
-        for v in self._sorted_dict_values(self.volumes):
+        for v in sorted_dict_values(self.volumes):
             claim = v.get("persistentVolumeClaim", {})
             if claim.get("claimName", "").startswith("claim-"):
                 v["persistentVolumeClaim"]["claimName"] = self.pvc_name
