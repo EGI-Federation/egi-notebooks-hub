@@ -74,7 +74,13 @@ class MemoryKubeApi:
         self.pvcs.setdefault(namespace, []).append(pvc)
 
 
-def make_spawner(api=None, username="alice", mount_secrets_volume=False):
+def make_spawner(
+    api=None,
+    username="alice",
+    mount_secrets_volume=False,
+    disable_spawn=False,
+    disable_spawn_override=None,
+):
     """Create a lightweight spawner object with real EGISpawner methods bound."""
     spawner = SimpleNamespace()
     spawner.api = api or MemoryKubeApi()
@@ -84,6 +90,10 @@ def make_spawner(api=None, username="alice", mount_secrets_volume=False):
     spawner._token_secret_volume_name = f"secret-{username}"
     spawner.token_mount_path = "/var/run/secrets/egi.eu/"
     spawner.mount_secrets_volume = mount_secrets_volume
+    spawner.disable_spawn = disable_spawn
+    spawner.disable_spawn_override = (
+        disable_spawn_override if disable_spawn_override is not None else ["monitor"]
+    )
     spawner.pvc_name = f"claim-{username}"
     spawner.volumes = []
     spawner.volume_mounts = []

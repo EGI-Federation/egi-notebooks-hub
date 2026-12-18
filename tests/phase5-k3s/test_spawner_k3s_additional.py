@@ -118,6 +118,8 @@ def make_spawner(
     spawner.pvc_name = f"claim-{username}"
     spawner.token_mount_path = token_mount_path
     spawner.mount_secrets_volume = mount_secrets_volume
+    spawner.disable_spawn = False
+    spawner.disable_spawn_override = []
     spawner.volumes = []
     spawner.volume_mounts = []
     spawner.environment = {}
