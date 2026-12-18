@@ -1,13 +1,14 @@
 """A Spawner for the EGI Notebooks service"""
 
 import base64
+import os
 import uuid
 
 from kubernetes_asyncio.client import V1ObjectMeta, V1Secret
 from kubernetes_asyncio.client.rest import ApiException
 from kubespawner import KubeSpawner
 from tornado import web
-from traitlets import Bool, List, Unicode
+from traitlets import Bool, List, Unicode, default
 
 
 class EGISpawner(KubeSpawner):
@@ -56,7 +57,6 @@ class EGISpawner(KubeSpawner):
     )
 
     disable_spawn = Bool(
-        False,
         config=True,
         help="""Whether to allow spawning of new servers or not. If set
                 to `True` only users included in `disable_spawn_override`
@@ -69,6 +69,10 @@ class EGISpawner(KubeSpawner):
         help="""List of users that are not subject to the `disable_spawn`
                 option.""",
     )
+
+    @default("disable_spawn")
+    def _disable_spawn_default(self):
+        return os.getenv("EGIHUB_DISABLE_SPAWN", "").lower() == "true"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

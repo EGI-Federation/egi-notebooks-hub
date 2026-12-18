@@ -48,9 +48,7 @@ def make_spawner(
     spawner.mount_secrets_volume = mount_secrets_volume
     spawner.disable_spawn = disable_spawn
     spawner.disable_spawn_override = (
-        disable_spawn_override
-        if disable_spawn_override is not None
-        else ["monitor"]
+        disable_spawn_override if disable_spawn_override is not None else ["monitor"]
     )
     spawner.volumes = []
     spawner.volume_mounts = []
