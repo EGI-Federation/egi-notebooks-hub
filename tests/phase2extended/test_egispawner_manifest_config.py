@@ -32,7 +32,12 @@ class DummyLog:
         pass
 
 
-def make_spawner(username="alice", mount_secrets_volume=False):
+def make_spawner(
+    username="alice",
+    mount_secrets_volume=False,
+    disable_spawn=False,
+    disable_spawn_override=None,
+):
     """Create a lightweight spawner object with the attributes used by EGISpawner."""
     spawner = SimpleNamespace()
     spawner.namespace = "test-ns"
@@ -41,6 +46,12 @@ def make_spawner(username="alice", mount_secrets_volume=False):
     spawner._token_secret_volume_name = f"secret-{username}"
     spawner.token_mount_path = "/var/run/secrets/egi.eu/"
     spawner.mount_secrets_volume = mount_secrets_volume
+    spawner.disable_spawn = disable_spawn
+    spawner.disable_spawn_override = (
+        disable_spawn_override
+        if disable_spawn_override is not None
+        else ["monitor"]
+    )
     spawner.volumes = []
     spawner.volume_mounts = []
     spawner.environment = {}

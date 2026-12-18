@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from kubernetes_asyncio.client.rest import ApiException
 from kubespawner import KubeSpawner
+from tornado.web import HTTPError
 
 from egi_notebooks_hub.egispawner import EGISpawner
 
@@ -798,3 +799,143 @@ def test_get_args_preserves_existing_parent_arguments_order(spawner, monkeypatch
 
     assert args[:-1] == ["--arg-1", "--arg-2=value", "--arg-3"]
     assert args[-1] == "--TokenAcquirerApp.secrets_mount_path=/var/run/secrets/egi.eu/"
+
+
+# phase2-32
+# Component: EGISpawner.pre_spawn_hook + disable_spawn
+# Purpose: Verify that spawning is not blocked when the disable_spawn option is off
+# (the default), regardless of the override list contents.
+# Example pass case: disable_spawn is False, the user is not in the override list, and
+# the setup steps still run.
+# Example fail case: spawning is rejected even though the maintenance mode is disabled
+# or the override list is consulted when it should not be.
+@pytest.mark.asyncio
+async def test_pre_spawn_hook_allows_spawn_when_disable_spawn_is_false(spawner):
+    spawner.disable_spawn = False
+    spawner.disable_spawn_override = []
+    spawner.load_user_options = AsyncMock()
+    spawner.configure_user_volumes = AsyncMock()
+    spawner.configure_secret_volumes = AsyncMock()
+
+    await spawner.pre_spawn_hook(spawner)
+
+    spawner.load_user_options.assert_awaited_once()
+    spawner.configure_user_volumes.assert_awaited_once()
+    spawner.configure_secret_volumes.assert_awaited_once()
+
+
+# phase2-33
+# Component: EGISpawner.pre_spawn_hook + disable_spawn
+# Purpose: Ensure that a regular user cannot start a server while maintenance mode is
+# enabled, and that no setup steps run before the rejection.
+# Example pass case: disable_spawn is True, the user is not in the override list, and
+# pre_spawn_hook raises HTTPError 503 without calling any of the setup helpers.
+# Example fail case: the spawn proceeds, a different exception (or none) is raised, or
+# Kubernetes resources are touched before the user is rejected.
+@pytest.mark.asyncio
+async def test_pre_spawn_hook_rejects_spawn_when_disabled_for_regular_user(spawner):
+    spawner.disable_spawn = True
+    spawner.disable_spawn_override = ["monitor"]
+    spawner.load_user_options = AsyncMock()
+    spawner.configure_user_volumes = AsyncMock()
+    spawner.configure_secret_volumes = AsyncMock()
+
+    with pytest.raises(HTTPError) as exc_info:
+        await spawner.pre_spawn_hook(spawner)
+
+    assert exc_info.value.status_code == 503
+    assert "temporarily disabled" in exc_info.value.log_message
+    spawner.load_user_options.assert_not_awaited()
+    spawner.configure_user_volumes.assert_not_awaited()
+    spawner.configure_secret_volumes.assert_not_awaited()
+
+
+# phase2-34
+# Component: EGISpawner.pre_spawn_hook + disable_spawn + disable_spawn_override
+# Purpose: Verify that users listed in the default disable_spawn_override list are
+# exempt from the maintenance mode and can still spawn.
+# Example pass case: disable_spawn is True, the user is 'monitor' (part of the default
+# override list), and the setup steps run normally.
+# Example fail case: the override user is rejected like everyone else, making the
+# exemption list useless.
+@pytest.mark.asyncio
+async def test_pre_spawn_hook_allows_override_user_when_disabled(spawner):
+    spawner.user = SimpleNamespace(name="monitor", groups=[])
+    spawner.disable_spawn = True
+    spawner.disable_spawn_override = ["monitor"]
+    spawner.load_user_options = AsyncMock()
+    spawner.configure_user_volumes = AsyncMock()
+    spawner.configure_secret_volumes = AsyncMock()
+
+    await spawner.pre_spawn_hook(spawner)
+
+    spawner.load_user_options.assert_awaited_once()
+    spawner.configure_user_volumes.assert_awaited_once()
+    spawner.configure_secret_volumes.assert_awaited_once()
+
+
+# phase2-35
+# Component: EGISpawner.pre_spawn_hook + disable_spawn + disable_spawn_override
+# Purpose: Check that a custom override list is honored, including multiple users, so
+# operators can exempt specific accounts from maintenance mode.
+# Example pass case: disable_spawn is True with a custom override list
+# ['ops-alice', 'ops-bob'], and only those users can spawn while a third user gets
+# HTTPError 503.
+# Example fail case: the default 'monitor' entry is still used, the whole list is
+# ignored, or exempted users are rejected.
+@pytest.mark.asyncio
+async def test_pre_spawn_hook_honors_custom_override_list(spawner):
+    spawner.disable_spawn = True
+    spawner.disable_spawn_override = ["ops-alice", "ops-bob"]
+
+    spawner.user = SimpleNamespace(name="ops-bob", groups=[])
+    spawner.load_user_options = AsyncMock()
+    spawner.configure_user_volumes = AsyncMock()
+    spawner.configure_secret_volumes = AsyncMock()
+    await spawner.pre_spawn_hook(spawner)
+    spawner.load_user_options.assert_awaited_once()
+
+    spawner.user = SimpleNamespace(name="monitor", groups=[])
+    spawner.load_user_options = AsyncMock()
+    spawner.configure_user_volumes = AsyncMock()
+    spawner.configure_secret_volumes = AsyncMock()
+    with pytest.raises(HTTPError) as exc_info:
+        await spawner.pre_spawn_hook(spawner)
+
+    assert exc_info.value.status_code == 503
+    spawner.load_user_options.assert_not_awaited()
+
+
+# phase2-36
+# Component: EGISpawner disable_spawn / disable_spawn_override traits
+# Purpose: Confirm the documented defaults of the maintenance-mode options so that
+# deployments that do not configure them keep spawning enabled, with only the 'monitor'
+# account exempt by default.
+# Example pass case: an uninitialized EGISpawner reports disable_spawn False and
+# disable_spawn_override ['monitor'].
+# Example fail case: the defaults change silently, e.g. spawning is disabled by default
+# or the default override list is emptied.
+def test_disable_spawn_defaults(spawner):
+    assert spawner.disable_spawn is False
+    assert spawner.disable_spawn_override == ["monitor"]
+
+
+# phase2-37
+# Component: EGISpawner.pre_spawn_hook + disable_spawn
+# Purpose: Verify that the rejection raised for a regular user during maintenance mode
+# is the documented 503 error, so JupyterHub surfaces an explicit service-unavailable
+# page instead of a generic 500.
+# Example pass case: disable_spawn is True and the raised HTTPError carries status 503
+# and a maintenance-related log message.
+# Example fail case: the hook raises a different status (403/500) or an unhelpful
+# message, breaking the maintenance-mode contract.
+@pytest.mark.asyncio
+async def test_pre_spawn_hook_disabled_returns_503_with_maintenance_message(spawner):
+    spawner.disable_spawn = True
+    spawner.disable_spawn_override = []
+
+    with pytest.raises(HTTPError) as exc_info:
+        await spawner.pre_spawn_hook(spawner)
+
+    assert exc_info.value.status_code == 503
+    assert "maintenance" in exc_info.value.log_message

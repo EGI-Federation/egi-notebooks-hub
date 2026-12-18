@@ -6,7 +6,8 @@ import uuid
 from kubernetes_asyncio.client import V1ObjectMeta, V1Secret
 from kubernetes_asyncio.client.rest import ApiException
 from kubespawner import KubeSpawner
-from traitlets import Bool, Unicode
+from tornado import web
+from traitlets import Bool, List, Unicode
 
 
 class EGISpawner(KubeSpawner):
@@ -52,6 +53,21 @@ class EGISpawner(KubeSpawner):
         config=False,
         help="""Whether to add arguments for the Token Aqcuirer extension
                 or not. Do check `use_token_aqcuirer` option as well.""",
+    )
+
+    disable_spawn = Bool(
+        False,
+        config=True,
+        help="""Whether to allow spawning of new servers or not. If set
+                to `True` only users included in `disable_spawn_override`
+                will be allowed to start servers""",
+    )
+
+    disable_spawn_override = List(
+        ["monitor"],
+        config=True,
+        help="""List of users that are not subject to the `disable_spawn`
+                option.""",
     )
 
     def __init__(self, *args, **kwargs):
@@ -234,6 +250,10 @@ class EGISpawner(KubeSpawner):
         """
         Do actions before spawning.
         """
+        if self.disable_spawn and self.user.name not in self.disable_spawn_override:
+            raise web.HTTPError(
+                503, "Spawning new servers is temporarily disabled for maintenance."
+            )
         await self.load_user_options()
         await self.configure_user_volumes()
         await self.configure_secret_volumes()
