@@ -1,12 +1,25 @@
 """A Spawner for the EGI Notebooks service"""
 
 import base64
+import os
 import uuid
 
 from kubernetes_asyncio.client import V1ObjectMeta, V1Secret
 from kubernetes_asyncio.client.rest import ApiException
 from kubespawner import KubeSpawner
-from traitlets import Bool, Unicode
+from tornado import web
+from traitlets import Bool, List, Unicode, default
+
+try:
+    # kubespawner >= 7.2 exposes this helper as a public function
+    from kubespawner.utils import sorted_dict_values
+except ImportError:
+    # kubespawner < 7.2 kept it as a private method on the Spawner
+    def sorted_dict_values(src):
+        """Return dict values sorted by keys if src is a dict, else src as-is."""
+        if isinstance(src, dict):
+            return [src[key] for key in sorted(src.keys())]
+        return src
 
 
 class EGISpawner(KubeSpawner):
@@ -53,6 +66,24 @@ class EGISpawner(KubeSpawner):
         help="""Whether to add arguments for the Token Aqcuirer extension
                 or not. Do check `use_token_aqcuirer` option as well.""",
     )
+
+    disable_spawn = Bool(
+        config=True,
+        help="""Whether to allow spawning of new servers or not. If set
+                to `True` only users included in `disable_spawn_override`
+                will be allowed to start servers""",
+    )
+
+    disable_spawn_override = List(
+        ["monitor"],
+        config=True,
+        help="""List of users that are not subject to the `disable_spawn`
+                option.""",
+    )
+
+    @default("disable_spawn")
+    def _disable_spawn_default(self):
+        return os.getenv("EGIHUB_DISABLE_SPAWN", "").lower() == "true"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -157,7 +188,7 @@ class EGISpawner(KubeSpawner):
             filter(
                 lambda x: x["name"]
                 not in [self._token_secret_volume_name, user_secret_volume_name],
-                self._sorted_dict_values(self.volume_mounts),
+                sorted_dict_values(self.volume_mounts),
             )
         )
         new_mounts.append(
@@ -177,7 +208,7 @@ class EGISpawner(KubeSpawner):
             filter(
                 lambda x: x["name"]
                 not in [self._token_secret_volume_name, user_secret_volume_name],
-                self._sorted_dict_values(self.volumes),
+                sorted_dict_values(self.volumes),
             )
         )
         sidecar_secret = {
@@ -213,7 +244,7 @@ class EGISpawner(KubeSpawner):
                 break
         vols = []
         # pylint: disable=access-member-before-definition
-        for v in self._sorted_dict_values(self.volumes):
+        for v in sorted_dict_values(self.volumes):
             claim = v.get("persistentVolumeClaim", {})
             if claim.get("claimName", "").startswith("claim-"):
                 v["persistentVolumeClaim"]["claimName"] = self.pvc_name
@@ -234,6 +265,10 @@ class EGISpawner(KubeSpawner):
         """
         Do actions before spawning.
         """
+        if self.disable_spawn and self.user.name not in self.disable_spawn_override:
+            raise web.HTTPError(
+                503, "Spawning new servers is temporarily disabled for maintenance."
+            )
         await self.load_user_options()
         await self.configure_user_volumes()
         await self.configure_secret_volumes()
