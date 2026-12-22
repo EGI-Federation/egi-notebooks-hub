@@ -2,13 +2,13 @@ import base64
 import json
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from oauthenticator.oauth2 import OAuthenticator
 from oauthenticator.oidc import OIDCOAuthenticator
 from tornado import web
-from tornado.httpclient import HTTPClient, HTTPClientError
+from tornado.httpclient import HTTPClientError
 
 from egi_notebooks_hub.egiauthenticator import (
     EGICheckinAuthenticator,
@@ -76,7 +76,10 @@ def test_explicit_checkin_host_overrides_env(monkeypatch, auth_config):
 def test_discovery_url_is_derived_from_checkin_host(auth_config):
     auth_config.EGICheckinAuthenticator.checkin_host = "checkin.example.org"
     authenticator = EGICheckinAuthenticator(config=auth_config)
-    assert authenticator.openid_provider_url == "https://checkin.example.org/auth/realms/egi"
+    assert (
+        authenticator.openid_provider_url
+        == "https://checkin.example.org/auth/realms/egi"
+    )
 
 
 # phase1-5

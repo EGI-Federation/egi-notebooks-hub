@@ -35,12 +35,14 @@ def auth_config():
 def discovery_authenticator(auth_config):
     return EGICheckinAuthenticator(config=auth_config)
 
+
 @pytest.fixture
 def authenticator(auth_config):
     authenticator = EGICheckinAuthenticator(config=auth_config)
     authenticator.openid_configuration = "NOT EMPTY"
     authenticator.token_url = "https://example.com/"
     return authenticator
+
 
 @pytest.fixture
 def eosc_authenticator():
@@ -54,4 +56,4 @@ def eosc_authenticator():
     )
     authenticator = EOSCNodeAuthenticator(config=c)
     authenticator.openid_configuration = "NOT EMPTY"
-    return authenticator 
+    return authenticator
