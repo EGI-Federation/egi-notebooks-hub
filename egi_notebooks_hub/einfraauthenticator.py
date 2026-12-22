@@ -47,7 +47,7 @@ class EInfraAuthenticator(GenericOAuthenticator):
         user_info = await super().authenticate(handler, data)
         # self.log.debug("authenticate(): user_info: %s", user_info)
         if user_info is None:
-            self.log.warn("No user info, stop authenticate")
+            self.log.warning("No user info, stop authenticate")
             return user_info
         auth_state = user_info.get("auth_state", {})
         self._kerberos_exchange(auth_state)

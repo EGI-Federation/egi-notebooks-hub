@@ -26,16 +26,22 @@ def auth_config():
             "allowed_groups": {"vo-1", "vo-2"},
             "auth_refresh_age": 300,
             "auth_refresh_leeway": 60,
-            # set this to avoid the look up for every test
-            "use_oidc_discovery": False,
         }
     )
     return c
 
 
 @pytest.fixture
-def authenticator(auth_config):
+def discovery_authenticator(auth_config):
     return EGICheckinAuthenticator(config=auth_config)
+
+
+@pytest.fixture
+def authenticator(auth_config):
+    authenticator = EGICheckinAuthenticator(config=auth_config)
+    authenticator.openid_configuration = "NOT EMPTY"
+    authenticator.token_url = "https://example.com/"
+    return authenticator
 
 
 @pytest.fixture
@@ -46,8 +52,8 @@ def eosc_authenticator():
             "client_id": "test-client",
             "client_secret": "test-secret",
             "allowed_groups": {"vo-1", "vo-2"},
-            # set this to avoid the look up for every test
-            "use_oidc_discovery": False,
         }
     )
-    return EOSCNodeAuthenticator(config=c)
+    authenticator = EOSCNodeAuthenticator(config=c)
+    authenticator.openid_configuration = "NOT EMPTY"
+    return authenticator
