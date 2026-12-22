@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from oauthenticator.generic import GenericOAuthenticator
+from oauthenticator.oauth2 import OAuthenticator
+from oauthenticator.oidc import OIDCOAuthenticator
 from tornado import web
 from tornado.httpclient import HTTPClient, HTTPClientError
 
@@ -67,21 +68,15 @@ def test_explicit_checkin_host_overrides_env(monkeypatch, auth_config):
 
 # phase1-4
 # Component: EGICheckinAuthenticator OpenID Connect endpoint construction.
-# Purpose: Ensure all important URLs are derived consistently from the chosen Check-in
+# Purpose: Ensure discovery URLs are derived consistently from the chosen Check-in
 # host.
-# Pass example: checkin.example.org produces matching
-# authorize/token/userinfo/introspect/revoke URLs.
+# Pass example: checkin.example.org produces matching discovery endpoint
 # Fail example: one endpoint still points to the old default host or uses
 # a wrong path suffix.
-def test_default_urls_are_derived_from_checkin_host(auth_config):
+def test_discovery_url_is_derived_from_checkin_host(auth_config):
     auth_config.EGICheckinAuthenticator.checkin_host = "checkin.example.org"
     authenticator = EGICheckinAuthenticator(config=auth_config)
-    base = "https://checkin.example.org/auth/realms/egi/protocol/openid-connect"
-    assert authenticator.authorize_url == f"{base}/auth"
-    assert authenticator.token_url == f"{base}/token"
-    assert authenticator.userdata_url == f"{base}/userinfo"
-    assert authenticator.introspect_url == f"{base}/token/introspect"
-    assert authenticator.revoke_url == f"{base}/revoke"
+    assert authenticator.openid_provider_url == "https://checkin.example.org/auth/realms/egi"
 
 
 # phase1-5
@@ -266,7 +261,7 @@ async def test_token_to_auth_model_adds_primary_group_to_auth_state(authenticato
     }
 
     with patch.object(
-        GenericOAuthenticator,
+        OIDCOAuthenticator,
         "_token_to_auth_model",
         AsyncMock(return_value=base_model),
     ):
@@ -291,7 +286,7 @@ async def test_token_to_auth_model_leaves_auth_state_untouched_without_matching_
         "auth_state": {"access_token": "token"},
     }
     with patch.object(
-        GenericOAuthenticator,
+        OIDCOAuthenticator,
         "_token_to_auth_model",
         AsyncMock(return_value=base_model),
     ):
@@ -318,7 +313,7 @@ def test_build_access_tokens_request_params_marks_jwt_introspection(authenticato
 
 
 # phase1-21
-# Component: integration with GenericOAuthenticator defaults.
+# Component: integration with OIDCOAuthenticator defaults.
 # Purpose: Confirm that the EGI override only changes the custom path and otherwise
 # delegates to the parent class.
 # Pass example: when data=None, the parent implementation is called exactly once.
@@ -328,7 +323,7 @@ def test_build_access_tokens_request_params_delegates_to_parent_without_data(
     authenticator,
 ):
     with patch.object(
-        GenericOAuthenticator,
+        OIDCOAuthenticator,
         "build_access_tokens_request_params",
         return_value={"parent": True},
     ) as patched:
@@ -373,14 +368,14 @@ async def test_token_to_user_uses_introspection_for_jwt(authenticator):
 # phase1-24
 # Component: conversion from token info to user info in normal OAuth mode.
 # Purpose: Confirm that regular access tokens still use the parent class implementation.
-# Pass example: a normal oauth-token causes GenericOAuthenticator.token_to_user to be
+# Pass example: a normal oauth-token causes OIDCOAuthenticator.token_to_user to be
 # awaited.
 # Fail example: the override hijacks all token flows, even the ones it
 # should not customize.
 async def test_token_to_user_delegates_to_parent_for_regular_flow(authenticator):
     token_info = {"access_token": "oauth-token"}
     with patch.object(
-        GenericOAuthenticator,
+        OIDCOAuthenticator,
         "token_to_user",
         AsyncMock(return_value={"sub": "user-1"}),
     ) as patched:
@@ -411,7 +406,7 @@ async def test_introspect_token_raises_if_access_token_missing(authenticator):
 def test_get_handlers_appends_custom_routes(authenticator):
     base_handlers = [(r"/oauth_callback", object())]
     with patch.object(
-        GenericOAuthenticator, "get_handlers", return_value=list(base_handlers)
+        OIDCOAuthenticator, "get_handlers", return_value=list(base_handlers)
     ):
         handlers = authenticator.get_handlers(app=None)
     routes = [route for route, _handler in handlers]
@@ -459,12 +454,12 @@ def test_eosc_primary_group_respects_custom_regex_without_capturing_group():
 
 # phase1-29
 # Component: token info extraction in normal OAuth mode.
-# Purpose: Ensure standard flows still use the inherited GenericOAuthenticator behavior.
+# Purpose: Ensure standard flows still use the inherited OIDCOAuthenticator behavior.
 # Pass example: with no JWT-style data present, the parent get_token_info is awaited.
 # Fail example: normal OAuth logins break because the EGI override never delegates back.
 async def test_get_token_info_delegates_to_parent_without_data(authenticator):
     with patch.object(
-        GenericOAuthenticator,
+        OIDCOAuthenticator,
         "get_token_info",
         AsyncMock(return_value={"parent": True}),
     ) as patched:
@@ -596,24 +591,28 @@ async def test_revoke_token_posts_expected_request(authenticator):
 # authorize/token/userinfo/introspect/revoke URLs.
 # Fail example: one endpoint still points to the old default host or uses
 # a wrong path suffix.
-def test_urls_are_discovered_from_issuer(auth_config):
+async def test_urls_are_discovered_from_issuer(auth_config):
     auth_config.EGICheckinAuthenticator.checkin_host = "checkin.example.org"
-    auth_config.EGICheckinAuthenticator.use_oidc_discovery = True
     authenticator = EGICheckinAuthenticator(config=auth_config)
+    base = "https://example.org/oidc"
+    oidc_config = {
+        "issuer": base,
+        "authorization_endpoint": f"{base}/authz",
+        "token_endpoint": f"{base}/token",
+        "userinfo_endpoint": f"{base}/info",
+        "jwks_uri": f"{base}/jwks",
+        "introspection_endpoint": f"{base}/introspection",
+        "revocation_endpoint": f"{base}/revocation",
+    }
     with patch.object(
-        HTTPClient,
-        "fetch",
+        OAuthenticator,
+        "httpfetch",
+        AsyncMock(return_value=oidc_config),
     ) as m_fetch:
-        base = "https://example.org/oidc"
-        m_fetch.return_value = Mock()
-        m_fetch.return_value.body.decode.return_value = json.dumps(
-            {
-                "authorization_endpoint": f"{base}/authz",
-                "token_endpoint": f"{base}/token",
-                "userinfo_endpoint": f"{base}/info",
-                "introspection_endpoint": f"{base}/introspection",
-                "revocation_endpoint": f"{base}/revocation",
-            }
+        await authenticator._load_openid_configuration()
+        m_fetch.assert_awaited_once_with(
+            "https://checkin.example.org"
+            "/auth/realms/egi/.well-known/openid-configuration"
         )
         assert authenticator.authorize_url == f"{base}/authz"
         assert authenticator.token_url == f"{base}/token"

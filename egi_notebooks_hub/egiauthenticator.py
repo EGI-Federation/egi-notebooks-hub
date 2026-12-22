@@ -4,7 +4,6 @@ Uses OpenID Connect with aai.egi.eu
 """
 
 import base64
-import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -17,9 +16,9 @@ import jwt.exceptions
 from jupyterhub import orm
 from jupyterhub.apihandlers import APIHandler
 from jupyterhub.handlers import BaseHandler
-from oauthenticator.generic import GenericOAuthenticator
+from oauthenticator.oidc import OIDCOAuthenticator
 from tornado import web
-from tornado.httpclient import HTTPClient, HTTPClientError, HTTPRequest
+from tornado.httpclient import HTTPClientError
 from traitlets import Bool, Int, List, Unicode, default, validate
 
 
@@ -154,18 +153,13 @@ class JWTHandler(BaseHandler):
         self.finish({"token": api_token, "user": user.name})
 
 
-class EGICheckinAuthenticator(GenericOAuthenticator):
+class EGICheckinAuthenticator(OIDCOAuthenticator):
     login_service = "EGI Check-in"
     jwt_handler = JWTHandler
     token_revoke_handler = TokenRevokeHandler
 
-    _oidc_configuration: dict = {}
     checkin_host_env = "EGICHECKIN_HOST"
     checkin_host = Unicode(config=True, help="""The EGI Check-in host to use""")
-    use_oidc_discovery = Bool(
-        config=True, default_value=True, help="""Use OIDC Discovery to get endpoints"""
-    )
-    openid_configuration_url = Unicode(config=True, help="""OIDC discovery URL""")
 
     @default("checkin_host")
     def _checkin_host_default(self):
@@ -174,58 +168,9 @@ class EGICheckinAuthenticator(GenericOAuthenticator):
             return os.getenv(self.checkin_host_env, default)
         return default
 
-    @default("openid_configuration_url")
-    def _openid_configuration_url(self):
-        return f"https://{self.checkin_host}/auth/realms/egi/.well-known/openid-configuration"
-
-    def _oidc_discovery(self):
-
-        # Adapted from oauthenticator.openshift
-        # See also
-        # https://github.com/tornadoweb/tornado/issues/2325#issuecomment-375972739.
-        #
-        def fetch_info():
-            client = HTTPClient()
-            req = HTTPRequest(self.openid_configuration_url, **self.http_request_kwargs)
-            try:
-                resp = client.fetch(req)
-                resp_json = json.loads(resp.body.decode("utf8", "replace"))
-                return resp_json
-            except Exception as e:
-                self.log.error(f"Unable to discover OIDC configuration: {e}")
-                return {}
-
-        if not self.use_oidc_discovery:
-            return {}
-        if not self._oidc_configuration:
-            with concurrent.futures.ThreadPoolExecutor(1) as executor:
-                future = executor.submit(fetch_info)
-                self._oidc_configuration = future.result()
-        return self._oidc_configuration
-
-    @default("authorize_url")
-    def _authorize_url_default(self):
-        oidc_config = self._oidc_discovery()
-        return oidc_config.get(
-            "authorization_endpoint",
-            f"https://{self.checkin_host}/auth/realms/egi/protocol/openid-connect/auth",
-        )
-
-    @default("token_url")
-    def _token_url_default(self):
-        oidc_config = self._oidc_discovery()
-        return oidc_config.get(
-            "token_endpoint",
-            f"https://{self.checkin_host}/auth/realms/egi/protocol/openid-connect/token",
-        )
-
-    @default("userdata_url")
-    def _userdata_url_default(self):
-        oidc_config = self._oidc_discovery()
-        return oidc_config.get(
-            "userinfo_endpoint",
-            f"https://{self.checkin_host}/auth/realms/egi/protocol/openid-connect/userinfo",
-        )
+    @default("openid_provider_url")
+    def _openid_provider_url(self):
+        return f"https://{self.checkin_host}/auth/realms/egi"
 
     introspect_url = Unicode(
         config=True,
@@ -238,14 +183,6 @@ class EGICheckinAuthenticator(GenericOAuthenticator):
         """,
     )
 
-    @default("introspect_url")
-    def _introspect_url_default(self):
-        oidc_config = self._oidc_discovery()
-        return oidc_config.get(
-            "introspection_endpoint",
-            f"https://{self.checkin_host}/auth/realms/egi/protocol/openid-connect/token/introspect",
-        )
-
     revoke_url = Unicode(
         config=True,
         help="""
@@ -256,14 +193,6 @@ class EGICheckinAuthenticator(GenericOAuthenticator):
         <https://datatracker.ietf.org/doc/html/rfc7009>`_.
         """,
     )
-
-    @default("revoke_url")
-    def _revoke_url_default(self):
-        oidc_config = self._oidc_discovery()
-        return oidc_config.get(
-            "revocation_endpoint",
-            f"https://{self.checkin_host}/auth/realms/egi/protocol/openid-connect/revoke",
-        )
 
     scope = List(
         Unicode(),
@@ -336,6 +265,18 @@ class EGICheckinAuthenticator(GenericOAuthenticator):
     @default("manage_groups")
     def _manage_groups_default(self):
         return True
+
+    async def _load_openid_configuration(self):
+        # load whatever comes from super
+        await super()._load_openid_configuration()
+        cfg = self.openid_configuration
+
+        if "introspection_endpoint" in cfg:
+            if not self.introspect_url:
+                self.introspect_url = cfg["introspection_endpoint"]
+        if "revocation_endpoint" in cfg:
+            if not self.revoke_url:
+                self.revoke_url = cfg["revocation_endpoint"]
 
     def user_info_to_username(self, user_info):
         """Customises the OAuth.user_info_to_username to consider also

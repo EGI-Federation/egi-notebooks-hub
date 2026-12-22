@@ -206,9 +206,9 @@ async def test_jwt_get_logs_in_user_and_creates_new_api_token(authenticator):
             handler, user_info, jwt_token
         ),
         auth_to_user=AsyncMock(return_value=user),
-        exchange_for_refresh_token=AsyncMock(return_value="refresh-token"),
         finish=lambda payload: finished.update(payload=payload),
     )
+    authenticator.exchange_for_refresh_token = AsyncMock(return_value="refresh-token")
     await JWTHandler.get(handler)
     handler.authenticate.assert_awaited_once_with(
         {"access_token": "jwt-token", "token_type": "bearer"}
